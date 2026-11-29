@@ -90,3 +90,24 @@ export async function collectFashnSubmission(
     if (timer !== undefined) clearTimeout(timer);
   }
 }
+
+
+export function formatGenerationError(error) {
+  const message = String(error?.message || error || "Unknown error");
+  if (/quota|exceeded|daily|rate.?limit/i.test(message)) {
+    return "The free Hugging Face GPU allowance may be used up. Try again after its quota resets.";
+  }
+  if (/currently busy|queue full|temporarily unavailable/i.test(message)) {
+    return "The shared free FASHN demo is busy. Wait briefly and try again; no result was returned.";
+  }
+  if (/did not finish within|timed out/i.test(message)) {
+    return "The shared free GPU queue took too long. TryFit cancelled the request; wait and try again or open the official demo.";
+  }
+  if (/queue|timeout|503|starting|sleep|waking/i.test(message)) {
+    return "The free GPU is waking up or busy. Wait a little and try once more.";
+  }
+  if (/network|fetch|cors|failed to connect|load failed/i.test(message)) {
+    return "Could not connect to the public FASHN demo. Check your connection or open the demo directly.";
+  }
+  return "Generation failed: " + message.slice(0, 220);
+}
