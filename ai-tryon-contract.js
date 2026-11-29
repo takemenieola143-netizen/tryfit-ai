@@ -53,20 +53,19 @@ export function resolveFashnEndpoint(apiInfo) {
     );
   }
 
-  // Gradio may expose Python parameter names or the UI's human-readable labels.
-  // Accept either documented form and reject same-count reorderings before upload.
+  // Validate every name Gradio does expose. One missing label must not disable
+  // checks for the other positions, or a same-count reorder could slip through.
   const actualNames = endpointInfo.parameters.map(parameterName);
-  if (actualNames.every(Boolean)) {
-    const mismatch = actualNames.findIndex((name, index) => {
-      const expectedName = normalize(FASHN_PARAMETER_NAMES[index]);
-      const expectedLabel = normalize(FASHN_PARAMETER_LABELS[index]);
-      return name !== expectedName && name !== expectedLabel;
-    });
-    if (mismatch !== -1) {
-      throw new Error(
-        `The FASHN demo API input order changed at position ${mismatch + 1}; refusing to send mismatched photos or settings.`
-      );
-    }
+  const mismatch = actualNames.findIndex((name, index) => {
+    if (!name) return false;
+    const expectedName = normalize(FASHN_PARAMETER_NAMES[index]);
+    const expectedLabel = normalize(FASHN_PARAMETER_LABELS[index]);
+    return name !== expectedName && name !== expectedLabel;
+  });
+  if (mismatch !== -1) {
+    throw new Error(
+      `The FASHN demo API input order changed at position ${mismatch + 1}; refusing to send mismatched photos or settings.`
+    );
   }
 
   return FASHN_ENDPOINT;

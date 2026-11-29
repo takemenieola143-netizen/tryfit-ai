@@ -73,6 +73,25 @@ test("falls back to count validation if Gradio omits parameter labels", () => {
   );
 });
 
+test("checks known positions even when another schema label is missing", () => {
+  const parameters = namedInputs();
+  [parameters[0], parameters[1]] = [parameters[1], parameters[0]];
+  parameters[7] = {};
+  assert.throws(
+    () => resolveFashnEndpoint({ named_endpoints: { [FASHN_ENDPOINT]: { parameters } } }),
+    /input order changed at position 1/
+  );
+});
+
+test("accepts a partially labeled schema when every known position matches", () => {
+  const parameters = namedInputs();
+  parameters[7] = {};
+  assert.equal(
+    resolveFashnEndpoint({ named_endpoints: { [FASHN_ENDPOINT]: { parameters } } }),
+    "/try_on"
+  );
+});
+
 test("extracts absolute Gradio result URLs from supported response shapes", () => {
   assert.equal(extractImageUrl("https://example.test/result.png"), "https://example.test/result.png");
   assert.equal(extractImageUrl({ url: "https://example.test/result.png" }), "https://example.test/result.png");
