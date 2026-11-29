@@ -10,10 +10,12 @@ import {
 import {
   collectFashnSubmission,
   formatSpaceStatusMessage,
-  formatGenerationError
+  formatGenerationError,
+  shouldUseFashnMirror
 } from "./ai-tryon-runtime.js";
 
-const SPACE = "fashn-ai/fashn-vton-1.5";
+const SPACE_PRIMARY = "fashn-ai/fashn-vton-1.5";
+const SPACE_MIRROR = "merve/fashn-vton-1.5";
 const CLIENT_CDN = "https://cdn.jsdelivr.net/npm/@gradio/client@2.8.0/dist/index.min.js";
 const $ = (id) => document.getElementById(id);
 const button = $("aiGenerate");
@@ -22,7 +24,7 @@ const consent = $("aiConsent");
 const status = $("aiStatus");
 const resultImage = $("aiResult");
 const resultLink = $("aiOpenResult");
-let clientPromise;
+const clientPromises = new Map();
 let busy = false;
 
 function say(message) {
@@ -43,8 +45,8 @@ checkButton?.addEventListener("click", async () => {
   syncButton();
   try {
     say("Checking the public FASHN demo and its API schema. No photos will be uploaded and no GPU generation will be requested…");
-    const { endpoint } = await getClient();
-    say(`Connected: the public FASHN demo exposes a compatible ${endpoint} API. This check uploads no photos and requests no GPU inference; queue and quota are checked only during generation.`);
+    const [official, mirror] = await Promise.all([getClient(SPACE_PRIMARY), getClient(SPACE_MIRROR)]);
+    say(`Connected: both public FASHN Spaces expose a compatible ${official.endpoint} API. No photos were uploaded and no GPU inference was requested. The mirror is used only if the official queue reports busy; daily quota and access rules are not bypassed.`);
   } catch (error) {
     say(explainError(error));
   } finally {
@@ -62,25 +64,26 @@ function onSpaceStatus(state) {
   if (message) say(message);
 }
 
-async function getClient() {
-  if (!clientPromise) {
-    clientPromise = import(CLIENT_CDN).then(async ({ Client }) => {
-      const client = await Client.connect(SPACE, {
+async function getClient(space = SPACE_PRIMARY) {
+  if (!clientPromises.has(space)) {
+    const pending = import(CLIENT_CDN).then(async ({ Client }) => {
+      const client = await Client.connect(space, {
         status_callback: onSpaceStatus,
-        space_status: onSpaceStatus,
-        events: ["data", "status"]
+        events: ["data", "status"],
+        record_history: false
       });
-      // Read the live Space schema before uploading either photo. This catches
-      // renamed endpoints or changed input counts without spending GPU quota.
+      // Validate the live schema before uploading either photo. This check
+      // requests no GPU inference and prevents mismatched positional uploads.
       const apiInfo = await client.view_api();
       const endpoint = resolveFashnEndpoint(apiInfo);
-      return { client, endpoint };
+      return { client, endpoint, space };
     }).catch((error) => {
-      clientPromise = undefined;
+      clientPromises.delete(space);
       throw error;
     });
+    clientPromises.set(space, pending);
   }
-  return clientPromise;
+  return clientPromises.get(space);
 }
 
 async function runPrediction(client, endpoint, payload) {
@@ -135,9 +138,9 @@ button?.addEventListener("click", async () => {
     }
 
     say("Connecting to the free FASHN VTON 1.5 GPU and checking its API…");
-    const [{ handle_file }, { client, endpoint }] = await Promise.all([
+    const [{ handle_file }, official] = await Promise.all([
       import(CLIENT_CDN),
-      getClient()
+      getClient(SPACE_PRIMARY)
     ]);
 
     const categoryMap = { top: "tops", bottom: "bottoms", dress: "one-pieces" };
@@ -147,17 +150,26 @@ button?.addEventListener("click", async () => {
 
     say("Uploading both images to the public FASHN demo; waiting for the shared GPU…");
     // Gradio's browser client accepts Blob/File directly through handle_file.
-    const payload = buildFashnPayload({
+    const payloadOptions = {
       handleFile: handle_file,
       personBlob,
       garmentBlob,
       category,
       garmentPhotoType: photoType,
       numTimesteps: steps
-    });
-    const data = await runPrediction(client, endpoint, payload);
+    };
+    let active = official;
+    let data;
+    try {
+      data = await runPrediction(active.client, active.endpoint, buildFashnPayload(payloadOptions));
+    } catch (error) {
+      if (!shouldUseFashnMirror(error)) throw error;
+      say("The official FASHN queue is busy. Trying the Hugging Face Staff mirror of the same model…");
+      active = await getClient(SPACE_MIRROR);
+      data = await runPrediction(active.client, active.endpoint, buildFashnPayload(payloadOptions));
+    }
     const output = Array.isArray(data) ? data[0] : data;
-    const url = extractImageUrl(output, client.config?.root);
+    const url = extractImageUrl(output, active.client.config?.root);
     if (!url) throw new Error("The demo returned no displayable image URL. It may be busy; try again later.");
 
     if (resultImage) {
@@ -170,7 +182,7 @@ button?.addEventListener("click", async () => {
       resultLink.href = url;
       resultLink.style.display = "inline-block";
     }
-    say("Generation finished. The result is a new AI image, separate from the live AR overlay.");
+    say("Generation finished using " + active.space + ". The result is a new AI image, separate from the live AR overlay.");
   } catch (error) {
     say(explainError(error));
   } finally {
