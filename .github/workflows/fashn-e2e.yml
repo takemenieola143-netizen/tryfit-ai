@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/fashn-e2e.yml"
+      - "scripts/fashn-e2e.mjs"
   workflow_dispatch:
 
 permissions:
