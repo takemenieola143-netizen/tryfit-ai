@@ -170,3 +170,20 @@ test("rejects invalid categories, photo types and sampling-step values", () => {
     assert.throws(() => buildFashnPayload({ ...base, numTimesteps }), /sampling steps/i);
   }
 });
+
+
+test("resolves Gradio file routes against the official Space root", () => {
+  assert.equal(
+    extractImageUrl({ url: "/file=tmp/result.png" }, "https://demo.hf.space/"),
+    "https://demo.hf.space/file=tmp/result.png"
+  );
+  assert.equal(
+    extractImageUrl({ path: "/gradio_api/file=tmp/result.png" }, "https://demo.hf.space/"),
+    "https://demo.hf.space/gradio_api/file=tmp/result.png"
+  );
+});
+
+test("does not resolve arbitrary relative or server filesystem paths", () => {
+  assert.equal(extractImageUrl({ path: "/tmp/gradio/result.png" }, "https://demo.hf.space/"), null);
+  assert.equal(extractImageUrl({ url: "result.png" }, "https://demo.hf.space/"), null);
+});
