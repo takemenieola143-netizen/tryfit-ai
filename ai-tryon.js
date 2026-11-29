@@ -1,5 +1,5 @@
 // TryFit AI generative photo try-on bridge.
-// Uses the official public FASHN VTON 1.5 Hugging Face ZeroGPU Space.
+// Uses the official FASHN VTON 1.5 Space, with a public HF Staff mirror only for queue-busy responses.
 // No API key, paid endpoint, or private token is embedded here.
 import {
   buildFashnPayload,
@@ -46,6 +46,7 @@ checkButton?.addEventListener("click", async () => {
   try {
     say("Checking the public FASHN demo and its API schema. No photos will be uploaded and no GPU generation will be requested…");
     const [official, mirror] = await Promise.all([getClient(SPACE_PRIMARY), getClient(SPACE_MIRROR)]);
+    if (official.endpoint !== mirror.endpoint) throw new Error("The public FASHN Spaces expose different endpoints; mirror fallback is disabled.");
     say(`Connected: both public FASHN Spaces expose a compatible ${official.endpoint} API. No photos were uploaded and no GPU inference was requested. The mirror is used only if the official queue reports busy; daily quota and access rules are not bypassed.`);
   } catch (error) {
     say(explainError(error));
