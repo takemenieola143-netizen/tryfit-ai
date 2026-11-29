@@ -22,4 +22,4 @@ jobs:
       - name: Run contract tests
         run: npm test
       - name: Check browser module syntax
-        run: node --check ai-tryon.js && node --check ai-tryon-contract.js
+        run: node --check ai-tryon.js && node --check ai-tryon-contract.js && node --check ai-tryon-runtime.js && node --check scripts/fashn-e2e.mjs
