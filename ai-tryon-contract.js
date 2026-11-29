@@ -117,7 +117,7 @@ export function buildFashnPayload({
   ];
 }
 
-export function extractImageUrl(output) {
+export function extractImageUrl(output, baseUrl) {
   const candidates = typeof output === "string"
     ? [output]
     : [output?.url, output?.path, output?.image?.url, output?.image?.path];
@@ -125,6 +125,17 @@ export function extractImageUrl(output) {
   for (const candidate of candidates) {
     if (typeof candidate !== "string") continue;
     if (/^(https:\/\/|blob:|data:image\/)/i.test(candidate)) return candidate;
+
+    // Gradio may return a Space-relative file route. Resolve only its known
+    // file-serving forms; never turn a server filesystem path into a URL.
+    if (baseUrl && /^(\/?file=|\/gradio_api\/file=)/i.test(candidate)) {
+      try {
+        const resolved = new URL(candidate, baseUrl);
+        if (resolved.protocol === "https:") return resolved.href;
+      } catch {
+        // Ignore malformed or unsupported file URLs.
+      }
+    }
   }
   return null;
 }

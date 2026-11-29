@@ -1,0 +1,35 @@
+name: FASHN free inference end-to-end
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/fashn-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the pinned public Gradio client
+        run: npm install --no-save --package-lock=false @gradio/client@2.8.0
+      - name: Run contract tests and syntax checks
+        run: npm test && node --check scripts/fashn-e2e.mjs
+      - name: Generate one official example try-on
+        run: node scripts/fashn-e2e.mjs
+      - name: Keep the generated image and verification metadata for one day
+        uses: actions/upload-artifact@v4
+        with:
+          name: tryfit-fashn-e2e-result
+          path: artifacts/
+          retention-days: 1
