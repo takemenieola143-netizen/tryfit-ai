@@ -42,8 +42,8 @@ async function getClient() {
     clientPromise = import(CLIENT_CDN).then(({ Client }) =>
       Client.connect(SPACE, {
         status_callback: (state) => {
-          if (state?.status === 'pending') say('Waking the free GPU…');
-          else if (state?.status === 'error') say('The public demo reported a startup error.');
+          if (state?.status === 'sleeping' || state?.status === 'building' || state?.load_status === 'pending') say('Waking the free GPU…');
+          else if (state?.status === 'error' || state?.load_status === 'error') say('The public demo reported a startup error.');
         }
       })
     ).catch((error) => {
