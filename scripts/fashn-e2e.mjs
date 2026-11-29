@@ -70,6 +70,32 @@ async function downloadResult(url, rootUrl) {
   };
 }
 
+
+const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+async function submitWithBusyRetry(client, endpoint, payload) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const submission = client.submit(endpoint, payload);
+    try {
+      return await collectFashnSubmission(submission, (event) => {
+        if (event?.type === "status") {
+          const message = queueStatusMessage(event);
+          if (message) console.log(message);
+          if (event.stage === "error") {
+            console.error("Generation status error: " + String(event.message || "unknown"));
+          }
+        }
+      }, TIMEOUT_MS);
+    } catch (error) {
+      const isTransientBusy = /currently busy|queue full/i.test(String(error?.message || error));
+      if (!isTransientBusy || attempt > 0) throw error;
+      console.log("The shared Space is busy. Waiting 30 seconds before one retry; no result has been generated yet.");
+      await wait(30_000);
+    }
+  }
+  throw new Error("The shared FASHN Space remained busy after one retry.");
+}
+
 async function main() {
   const client = await Client.connect(SPACE, {
     events: ["data", "status"],
@@ -99,14 +125,7 @@ async function main() {
     });
 
     console.log("Submitting the official public example pair at 20 sampling steps.");
-    const submission = client.submit(endpoint, payload);
-    const data = await collectFashnSubmission(submission, (event) => {
-      if (event?.type === "status") {
-        const message = queueStatusMessage(event);
-        if (message) console.log(message);
-        if (event.stage === "error") console.error("Generation status error: " + String(event.message || "unknown"));
-      }
-    }, TIMEOUT_MS);
+    const data = await submitWithBusyRetry(client, endpoint, payload);
 
     const output = Array.isArray(data) ? data[0] : data;
     const resultUrl = extractImageUrl(output, client.config?.root);
