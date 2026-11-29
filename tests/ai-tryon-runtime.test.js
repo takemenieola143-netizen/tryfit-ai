@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   collectFashnSubmission,
   DEFAULT_FASHN_TIMEOUT_MS,
-  formatSpaceStatusMessage
+  formatSpaceStatusMessage,
+  formatGenerationError
 } from "../ai-tryon-runtime.js";
 
 test("documents all expected Hugging Face Space startup states", () => {
@@ -94,4 +95,14 @@ test("rejects invalid submissions and timeout values", async () => {
     }
   };
   await assert.rejects(collectFashnSubmission(submission, () => {}, 0), /positive finite/i);
+});
+
+
+test("explains transient Space busy responses without implying a result was generated", () => {
+  assert.match(
+    formatGenerationError(new Error("This application is currently busy. Please try again.")),
+    /shared free FASHN demo is busy/i
+  );
+  assert.match(formatGenerationError(new Error("Daily GPU quota exceeded")), /allowance may be used up/i);
+  assert.match(formatGenerationError(new Error("Network fetch failed")), /could not connect/i);
 });
