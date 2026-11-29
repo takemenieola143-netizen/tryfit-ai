@@ -24,4 +24,6 @@ test("keeps photo generation opt-in and points to the official FASHN demo", () =
   assert.match(html, /id="aiConsent"/);
   assert.match(html, /id="aiGenerate" disabled/);
   assert.match(html, /https:\/\/huggingface\.co\/spaces\/fashn-ai\/fashn-vton-1\.5/);
+  assert.match(html, /https:\/\/huggingface\.co\/spaces\/merve\/fashn-vton-1\.5/);
+  assert.match(html, /either public FASHN VTON 1\.5 Space/);
 });

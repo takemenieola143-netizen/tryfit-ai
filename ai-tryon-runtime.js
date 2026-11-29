@@ -111,3 +111,11 @@ export function formatGenerationError(error) {
   }
   return "Generation failed: " + message.slice(0, 220);
 }
+
+
+export function shouldUseFashnMirror(error) {
+  const message = String(error?.message || error || "");
+  // Only a transient queue-capacity response may select the public mirror.
+  // Quota, authentication, schema, and other access errors are never bypassed.
+  return /currently busy|queue full/i.test(message);
+}

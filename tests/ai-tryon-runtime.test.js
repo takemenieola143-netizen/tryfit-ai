@@ -4,7 +4,8 @@ import {
   collectFashnSubmission,
   DEFAULT_FASHN_TIMEOUT_MS,
   formatSpaceStatusMessage,
-  formatGenerationError
+  formatGenerationError,
+  shouldUseFashnMirror
 } from "../ai-tryon-runtime.js";
 
 test("documents all expected Hugging Face Space startup states", () => {
@@ -105,4 +106,13 @@ test("explains transient Space busy responses without implying a result was gene
   );
   assert.match(formatGenerationError(new Error("Daily GPU quota exceeded")), /allowance may be used up/i);
   assert.match(formatGenerationError(new Error("Network fetch failed")), /could not connect/i);
+});
+
+
+test("uses the HF Staff mirror only for explicit queue-busy errors", () => {
+  assert.equal(shouldUseFashnMirror(new Error("This application is currently busy. Please try again.")), true);
+  assert.equal(shouldUseFashnMirror(new Error("Queue full")), true);
+  assert.equal(shouldUseFashnMirror(new Error("Daily GPU quota exceeded")), false);
+  assert.equal(shouldUseFashnMirror(new Error("Authentication required")), false);
+  assert.equal(shouldUseFashnMirror(new Error("API schema changed")), false);
 });
