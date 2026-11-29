@@ -2,19 +2,34 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   FASHN_ENDPOINT,
+  FASHN_PARAMETER_NAMES,
   extractImageUrl,
   queueStatusMessage,
   resolveFashnEndpoint
 } from "../ai-tryon-contract.js";
 
-const eightInputs = Array.from({ length: 8 }, (_, index) => ({ label: `input-${index + 1}` }));
+const inputs = (names = FASHN_PARAMETER_NAMES) => names.map((label) => ({ label }));
 
-test("resolves the live FASHN try_on endpoint with the expected eight inputs", () => {
-  assert.equal(resolveFashnEndpoint({ named_endpoints: { [FASHN_ENDPOINT]: { parameters: eightInputs } } }), "/try_on");
+test("resolves the FASHN endpoint with the expected eight named inputs", () => {
+  assert.equal(
+    resolveFashnEndpoint({ named_endpoints: { [FASHN_ENDPOINT]: { parameters: inputs() } } }),
+    "/try_on"
+  );
+});
+
+test("accepts Gradio human-readable component labels", () => {
+  const labels = ["Person Image", "Garment Image", "Category", "Garment Photo Type", "Num Timesteps", "Guidance Scale", "Seed", "Segmentation Free"];
+  assert.equal(
+    resolveFashnEndpoint({ named_endpoints: { [FASHN_ENDPOINT]: { parameters: inputs(labels) } } }),
+    "/try_on"
+  );
 });
 
 test("accepts Gradio endpoint keys without the leading slash", () => {
-  assert.equal(resolveFashnEndpoint({ named_endpoints: { try_on: { parameters: eightInputs } } }), "/try_on");
+  assert.equal(
+    resolveFashnEndpoint({ named_endpoints: { try_on: { parameters: inputs() } } }),
+    "/try_on"
+  );
 });
 
 test("rejects a missing endpoint before image upload", () => {
@@ -23,8 +38,29 @@ test("rejects a missing endpoint before image upload", () => {
 
 test("rejects an API input-count change instead of sending a misaligned payload", () => {
   assert.throws(
-    () => resolveFashnEndpoint({ named_endpoints: { "/try_on": { parameters: eightInputs.slice(0, 7) } } }),
+    () => resolveFashnEndpoint({
+      named_endpoints: { [FASHN_ENDPOINT]: { parameters: inputs().slice(0, 7) } }
+    }),
     /expected 8 inputs, found 7/
+  );
+});
+
+test("rejects same-count API input reordering before photo upload", () => {
+  const reordered = [...FASHN_PARAMETER_NAMES];
+  [reordered[0], reordered[1]] = [reordered[1], reordered[0]];
+  assert.throws(
+    () => resolveFashnEndpoint({
+      named_endpoints: { [FASHN_ENDPOINT]: { parameters: inputs(reordered) } }
+    }),
+    /input order changed at position 1/
+  );
+});
+
+test("falls back to count validation if Gradio omits parameter labels", () => {
+  const unlabeled = Array.from({ length: 8 }, () => ({}));
+  assert.equal(
+    resolveFashnEndpoint({ named_endpoints: { [FASHN_ENDPOINT]: { parameters: unlabeled } } }),
+    "/try_on"
   );
 });
 
