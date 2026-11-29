@@ -2,6 +2,24 @@
 // Kept separate so the API contract can be tested without a browser or GPU.
 export const FASHN_ENDPOINT = "/try_on";
 export const FASHN_INPUT_COUNT = 8;
+export const FASHN_PARAMETER_NAMES = [
+  "person_image",
+  "garment_image",
+  "category",
+  "garment_photo_type",
+  "num_timesteps",
+  "guidance_scale",
+  "seed",
+  "segmentation_free"
+];
+
+function normalizeParameterName(parameter) {
+  const candidate = typeof parameter?.parameter_name === "string" && parameter.parameter_name.trim()
+    ? parameter.parameter_name
+    : parameter?.label;
+  if (typeof candidate !== "string" || !candidate.trim()) return null;
+  return candidate.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
 
 export function resolveFashnEndpoint(apiInfo) {
   const endpoints = apiInfo?.named_endpoints;
@@ -18,6 +36,20 @@ export function resolveFashnEndpoint(apiInfo) {
       `The FASHN demo API changed (expected ${FASHN_INPUT_COUNT} inputs, found ${endpointInfo.parameters.length}).`
     );
   }
+
+  // Gradio may expose a Python parameter_name or a human-readable component
+  // label. Normalize both so we can catch same-count reorderings before upload.
+  const actualNames = endpointInfo.parameters.map(normalizeParameterName);
+  if (actualNames.every(Boolean)) {
+    const expectedNames = FASHN_PARAMETER_NAMES.map((name) => name.replace(/[^a-z0-9]/gi, "").toLowerCase());
+    const mismatch = actualNames.findIndex((name, index) => name !== expectedNames[index]);
+    if (mismatch !== -1) {
+      throw new Error(
+        `The FASHN demo API input order changed at position ${mismatch + 1}; refusing to send mismatched photos or settings.`
+      );
+    }
+  }
+
   return FASHN_ENDPOINT;
 }
 
