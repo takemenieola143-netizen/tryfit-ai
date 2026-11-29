@@ -12,13 +12,29 @@ export const FASHN_PARAMETER_NAMES = [
   "seed",
   "segmentation_free"
 ];
+const FASHN_PARAMETER_LABELS = [
+  "Person Image",
+  "Garment Image",
+  "Category",
+  "Photo Type",
+  "Sampling Steps",
+  "Guidance Scale",
+  "Seed",
+  "Segmentation Free"
+];
 
-function normalizeParameterName(parameter) {
-  const candidate = typeof parameter?.parameter_name === "string" && parameter.parameter_name.trim()
-    ? parameter.parameter_name
-    : parameter?.label;
-  if (typeof candidate !== "string" || !candidate.trim()) return null;
-  return candidate.toLowerCase().replace(/[^a-z0-9]/g, "");
+function normalize(value) {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function parameterName(parameter) {
+  if (typeof parameter?.parameter_name === "string" && parameter.parameter_name.trim()) {
+    return normalize(parameter.parameter_name);
+  }
+  if (typeof parameter?.label === "string" && parameter.label.trim()) {
+    return normalize(parameter.label);
+  }
+  return null;
 }
 
 export function resolveFashnEndpoint(apiInfo) {
@@ -37,12 +53,15 @@ export function resolveFashnEndpoint(apiInfo) {
     );
   }
 
-  // Gradio may expose a Python parameter_name or a human-readable component
-  // label. Normalize both so we can catch same-count reorderings before upload.
-  const actualNames = endpointInfo.parameters.map(normalizeParameterName);
+  // Gradio may expose Python parameter names or the UI's human-readable labels.
+  // Accept either documented form and reject same-count reorderings before upload.
+  const actualNames = endpointInfo.parameters.map(parameterName);
   if (actualNames.every(Boolean)) {
-    const expectedNames = FASHN_PARAMETER_NAMES.map((name) => name.replace(/[^a-z0-9]/gi, "").toLowerCase());
-    const mismatch = actualNames.findIndex((name, index) => name !== expectedNames[index]);
+    const mismatch = actualNames.findIndex((name, index) => {
+      const expectedName = normalize(FASHN_PARAMETER_NAMES[index]);
+      const expectedLabel = normalize(FASHN_PARAMETER_LABELS[index]);
+      return name !== expectedName && name !== expectedLabel;
+    });
     if (mismatch !== -1) {
       throw new Error(
         `The FASHN demo API input order changed at position ${mismatch + 1}; refusing to send mismatched photos or settings.`
