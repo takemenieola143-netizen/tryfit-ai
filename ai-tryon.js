@@ -2,6 +2,7 @@
 // Uses the official public FASHN VTON 1.5 Hugging Face ZeroGPU Space.
 // No API key, paid endpoint, or private token is embedded here.
 import {
+  buildFashnPayload,
   extractImageUrl,
   queueStatusMessage,
   resolveFashnEndpoint
@@ -11,6 +12,7 @@ const SPACE = "fashn-ai/fashn-vton-1.5";
 const CLIENT_CDN = "https://cdn.jsdelivr.net/npm/@gradio/client@2.8.0/dist/index.min.js";
 const $ = (id) => document.getElementById(id);
 const button = $("aiGenerate");
+const checkButton = $("aiCheckService");
 const consent = $("aiConsent");
 const status = $("aiStatus");
 const resultImage = $("aiResult");
@@ -24,10 +26,27 @@ function say(message) {
 
 function syncButton() {
   if (button) button.disabled = busy || !consent?.checked;
+  if (checkButton) checkButton.disabled = busy;
 }
 
 consent?.addEventListener("change", syncButton);
 syncButton();
+
+checkButton?.addEventListener("click", async () => {
+  if (busy) return;
+  busy = true;
+  syncButton();
+  try {
+    say("Checking the public FASHN demo and its API schema. No photos will be uploaded and no GPU generation will be requested…");
+    const { endpoint } = await getClient();
+    say(`Connected: the public FASHN demo exposes a compatible ${endpoint} API. This check uploads no photos and requests no GPU inference; queue and quota are checked only during generation.`);
+  } catch (error) {
+    say(explainError(error));
+  } finally {
+    busy = false;
+    syncButton();
+  }
+});
 
 function explainError(error) {
   const message = String(error?.message || error || "Unknown error");
@@ -143,16 +162,14 @@ button?.addEventListener("click", async () => {
 
     say("Uploading both images to the public FASHN demo; waiting for the shared GPU…");
     // Gradio's browser client accepts Blob/File directly through handle_file.
-    const payload = [
-      handle_file(personBlob),
-      handle_file(garmentBlob),
+    const payload = buildFashnPayload({
+      handleFile: handle_file,
+      personBlob,
+      garmentBlob,
       category,
-      photoType,
-      steps,
-      1.5,
-      42,
-      true
-    ];
+      garmentPhotoType: photoType,
+      numTimesteps: steps
+    });
     const data = await runPrediction(client, endpoint, payload);
     const output = Array.isArray(data) ? data[0] : data;
     const url = extractImageUrl(output);

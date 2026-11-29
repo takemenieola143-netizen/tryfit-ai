@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   FASHN_ENDPOINT,
   FASHN_PARAMETER_NAMES,
+  buildFashnPayload,
   extractImageUrl,
   queueStatusMessage,
   resolveFashnEndpoint
@@ -106,4 +107,66 @@ test("formats queue position and generation status for the user", () => {
   assert.match(queueStatusMessage({ type: "status", stage: "pending", position: 2, eta: 8 }), /position: 3/i);
   assert.match(queueStatusMessage({ type: "status", stage: "generating" }), /generating/i);
   assert.equal(queueStatusMessage({ type: "data", stage: "complete" }), null);
+});
+
+test("builds the exact eight-value payload in FASHN's published order", () => {
+  const person = { size: 10, marker: "person" };
+  const garment = { size: 20, marker: "garment" };
+  const calls = [];
+  const payload = buildFashnPayload({
+    handleFile: (file) => { calls.push(file.marker); return `file:${file.marker}`; },
+    personBlob: person,
+    garmentBlob: garment,
+    category: "tops",
+    garmentPhotoType: "flat-lay",
+    numTimesteps: "30"
+  });
+  assert.deepEqual(calls, ["person", "garment"]);
+  assert.deepEqual(payload, ["file:person", "file:garment", "tops", "flat-lay", 30, 1.5, 42, true]);
+});
+
+test("accepts every published garment category and photo type", () => {
+  for (const category of ["tops", "bottoms", "one-pieces"]) {
+    for (const garmentPhotoType of ["model", "flat-lay"]) {
+      const payload = buildFashnPayload({
+        handleFile: (file) => file,
+        personBlob: { size: 1 },
+        garmentBlob: { size: 1 },
+        category,
+        garmentPhotoType,
+        numTimesteps: 50
+      });
+      assert.equal(payload[2], category);
+      assert.equal(payload[3], garmentPhotoType);
+    }
+  }
+});
+
+test("rejects empty images before building a generation payload", () => {
+  const base = {
+    handleFile: (file) => file,
+    personBlob: { size: 1 },
+    garmentBlob: { size: 1 },
+    category: "tops",
+    garmentPhotoType: "model",
+    numTimesteps: 30
+  };
+  assert.throws(() => buildFashnPayload({ ...base, personBlob: { size: 0 } }), /person image/i);
+  assert.throws(() => buildFashnPayload({ ...base, garmentBlob: null }), /garment image/i);
+});
+
+test("rejects invalid categories, photo types and sampling-step values", () => {
+  const base = {
+    handleFile: (file) => file,
+    personBlob: { size: 1 },
+    garmentBlob: { size: 1 },
+    category: "tops",
+    garmentPhotoType: "model",
+    numTimesteps: 30
+  };
+  assert.throws(() => buildFashnPayload({ ...base, category: "shirt" }), /category/i);
+  assert.throws(() => buildFashnPayload({ ...base, garmentPhotoType: "catalog" }), /photo type/i);
+  for (const numTimesteps of [9, 11, 55, "fast", null]) {
+    assert.throws(() => buildFashnPayload({ ...base, numTimesteps }), /sampling steps/i);
+  }
 });

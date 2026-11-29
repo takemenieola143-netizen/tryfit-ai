@@ -12,6 +12,8 @@ export const FASHN_PARAMETER_NAMES = [
   "seed",
   "segmentation_free"
 ];
+export const FASHN_CATEGORIES = Object.freeze(["tops", "bottoms", "one-pieces"]);
+export const FASHN_PHOTO_TYPES = Object.freeze(["model", "flat-lay"]);
 const FASHN_PARAMETER_LABELS = [
   "Person Image",
   "Garment Image",
@@ -69,6 +71,50 @@ export function resolveFashnEndpoint(apiInfo) {
   }
 
   return FASHN_ENDPOINT;
+}
+
+// Build the positional payload in one tested place. Gradio's public Space uses
+// eight positional inputs; keeping their order here prevents UI changes from
+// silently sending a photo into a settings field.
+export function buildFashnPayload({
+  handleFile,
+  personBlob,
+  garmentBlob,
+  category,
+  garmentPhotoType,
+  numTimesteps
+}) {
+  if (typeof handleFile !== "function") {
+    throw new TypeError("The Gradio file handler is unavailable.");
+  }
+  if (!personBlob || !Number.isFinite(personBlob.size) || personBlob.size <= 0) {
+    throw new TypeError("A non-empty person image is required.");
+  }
+  if (!garmentBlob || !Number.isFinite(garmentBlob.size) || garmentBlob.size <= 0) {
+    throw new TypeError("A non-empty garment image is required.");
+  }
+  if (!FASHN_CATEGORIES.includes(category)) {
+    throw new RangeError("Unsupported FASHN garment category.");
+  }
+  if (!FASHN_PHOTO_TYPES.includes(garmentPhotoType)) {
+    throw new RangeError("Unsupported FASHN garment photo type.");
+  }
+
+  const steps = Number(numTimesteps);
+  if (!Number.isInteger(steps) || steps < 10 || steps > 50 || steps % 5 !== 0) {
+    throw new RangeError("FASHN sampling steps must be a multiple of 5 from 10 to 50.");
+  }
+
+  return [
+    handleFile(personBlob),
+    handleFile(garmentBlob),
+    category,
+    garmentPhotoType,
+    steps,
+    1.5,
+    42,
+    true
+  ];
 }
 
 export function extractImageUrl(output) {
