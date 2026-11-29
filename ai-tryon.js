@@ -45,9 +45,17 @@ checkButton?.addEventListener("click", async () => {
   syncButton();
   try {
     say("Checking the public FASHN demo and its API schema. No photos will be uploaded and no GPU generation will be requested…");
-    const [official, mirror] = await Promise.all([getClient(SPACE_PRIMARY), getClient(SPACE_MIRROR)]);
-    if (official.endpoint !== mirror.endpoint) throw new Error("The public FASHN Spaces expose different endpoints; mirror fallback is disabled.");
-    say(`Connected: both public FASHN Spaces expose a compatible ${official.endpoint} API. No photos were uploaded and no GPU inference was requested. The mirror is used only if the official queue reports busy; daily quota and access rules are not bypassed.`);
+    const official = await getClient(SPACE_PRIMARY);
+    let mirrorAvailable = false;
+    try {
+      const mirror = await getClient(SPACE_MIRROR);
+      mirrorAvailable = mirror.endpoint === official.endpoint;
+    } catch {
+      // The official Space remains usable even if the optional mirror is offline.
+    }
+    say(mirrorAvailable
+      ? `Connected: both public FASHN Spaces expose a compatible ${official.endpoint} API. No photos were uploaded and no GPU inference was requested. The mirror is used only if the official queue reports busy; daily quota and access rules are not bypassed.`
+      : `Connected: the official FASHN Space exposes a compatible ${official.endpoint} API. The optional mirror is currently unavailable, but the official route can still be used. No photos were uploaded and no GPU inference was requested.`);
   } catch (error) {
     say(explainError(error));
   } finally {
