@@ -169,7 +169,7 @@ button?.addEventListener("click", async () => {
     });
     const data = await runPrediction(client, endpoint, payload);
     const output = Array.isArray(data) ? data[0] : data;
-    const url = extractImageUrl(output);
+    const url = extractImageUrl(output, client.config?.root);
     if (!url) throw new Error("The demo returned no displayable image URL. It may be busy; try again later.");
 
     if (resultImage) {
