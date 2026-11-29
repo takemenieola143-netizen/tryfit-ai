@@ -7,6 +7,10 @@ import {
   queueStatusMessage,
   resolveFashnEndpoint
 } from "./ai-tryon-contract.js";
+import {
+  collectFashnSubmission,
+  formatSpaceStatusMessage
+} from "./ai-tryon-runtime.js";
 
 const SPACE = "fashn-ai/fashn-vton-1.5";
 const CLIENT_CDN = "https://cdn.jsdelivr.net/npm/@gradio/client@2.8.0/dist/index.min.js";
@@ -53,6 +57,9 @@ function explainError(error) {
   if (/quota|exceeded|daily|rate.?limit/i.test(message)) {
     return "The free Hugging Face GPU allowance may be used up. Try again after its quota resets.";
   }
+  if (/did not finish within|timed out/i.test(message)) {
+    return "The shared free GPU queue took too long. TryFit cancelled the request; wait and try again or open the official demo.";
+  }
   if (/queue|timeout|503|starting|sleep|waking/i.test(message)) {
     return "The free GPU is waking up or busy. Wait a little and try once more.";
   }
@@ -63,10 +70,8 @@ function explainError(error) {
 }
 
 function onSpaceStatus(state) {
-  const current = state?.status;
-  if (current === "sleeping") say("Waking the free FASHN GPU…");
-  else if (current === "building") say("The public FASHN demo is starting. This can take a little while…");
-  else if (current === "error" || current === "space_error") say("The public FASHN demo reported a startup error.");
+  const message = formatSpaceStatusMessage(state);
+  if (message) say(message);
 }
 
 async function getClient() {
@@ -102,19 +107,11 @@ async function runPrediction(client, endpoint, payload) {
     return response?.data;
   }
 
-  let outputData;
-  for await (const event of submission) {
-    if (event?.type === "status") {
-      if (event.stage === "error") {
-        throw new Error(event.message || "The FASHN GPU request failed.");
-      }
-      const message = queueStatusMessage(event);
-      if (message) say(message);
-    } else if (event?.type === "data") {
-      outputData = event.data;
-    }
-  }
-  return outputData;
+  return collectFashnSubmission(submission, (event) => {
+    if (event?.type !== "status") return;
+    const message = queueStatusMessage(event);
+    if (message) say(message);
+  });
 }
 
 button?.addEventListener("click", async () => {
