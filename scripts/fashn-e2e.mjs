@@ -9,11 +9,15 @@ import {
 } from "../ai-tryon-contract.js";
 import {
   collectFashnSubmission,
-  formatSpaceStatusMessage
+  formatSpaceStatusMessage,
+  shouldUseFashnMirror
 } from "../ai-tryon-runtime.js";
 
-const SPACE = "fashn-ai/fashn-vton-1.5";
-const INPUT_BASE = "https://huggingface.co/spaces/" + SPACE + "/resolve/main/assets/examples/";
+const SPACE_CANDIDATES = [
+  "fashn-ai/fashn-vton-1.5",
+  "merve/fashn-vton-1.5"
+];
+const INPUT_BASE = "https://huggingface.co/spaces/fashn-ai/fashn-vton-1.5/resolve/main/assets/examples/";
 const PERSON_NAME = "person3.png";
 const GARMENT_NAME = "garment3.jpeg";
 const TIMEOUT_MS = 10 * 60 * 1000;
@@ -70,14 +74,48 @@ async function downloadResult(url, rootUrl) {
   };
 }
 
+async function connectToSpace(space) {
+  const client = await Client.connect(space, {
+    events: ["data", "status"],
+    record_history: false,
+    status_callback: (state) => {
+      const message = formatSpaceStatusMessage(state);
+      if (message) console.log(space + ": " + message);
+    }
+  });
+  const apiInfo = await client.view_api();
+  const endpoint = resolveFashnEndpoint(apiInfo);
+  console.log("Connected to " + space + " using " + endpoint + "; schema validated.");
+  return { client, endpoint, space };
+}
 
-const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+async function main() {
+  const [personFile, garmentFile] = await Promise.all([
+    fetchSample(PERSON_NAME, "image/png"),
+    fetchSample(GARMENT_NAME, "image/jpeg")
+  ]);
 
-async function submitWithBusyRetry(client, endpoint, payload) {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const submission = client.submit(endpoint, payload);
+  let selected = null;
+  let data = null;
+  let lastError = null;
+
+  for (let index = 0; index < SPACE_CANDIDATES.length; index += 1) {
+    const space = SPACE_CANDIDATES[index];
+    let connection;
     try {
-      return await collectFashnSubmission(submission, (event) => {
+      connection = await connectToSpace(space);
+      const payload = buildFashnPayload({
+        handleFile: handle_file,
+        personBlob: personFile,
+        garmentBlob: garmentFile,
+        category: "tops",
+        garmentPhotoType: "flat-lay",
+        numTimesteps: 20
+      });
+
+      console.log("Submitting the official public example pair to " + space + " at 20 sampling steps.");
+      const submission = connection.client.submit(connection.endpoint, payload);
+      data = await collectFashnSubmission(submission, (event) => {
         if (event?.type === "status") {
           const message = queueStatusMessage(event);
           if (message) console.log(message);
@@ -86,54 +124,31 @@ async function submitWithBusyRetry(client, endpoint, payload) {
           }
         }
       }, TIMEOUT_MS);
+      selected = connection;
+      break;
     } catch (error) {
-      const isTransientBusy = /currently busy|queue full/i.test(String(error?.message || error));
-      if (!isTransientBusy || attempt > 0) throw error;
-      console.log("The shared Space is busy. Waiting 30 seconds before one retry; no result has been generated yet.");
-      await wait(30_000);
+      lastError = error;
+      connection?.client.close?.();
+      if (shouldUseFashnMirror(error) && index < SPACE_CANDIDATES.length - 1) {
+        console.log(space + " is busy; trying the next public FASHN Space. This is a separate queue, not extra daily quota.");
+        continue;
+      }
+      throw error;
     }
   }
-  throw new Error("The shared FASHN Space remained busy after one retry.");
-}
 
-async function main() {
-  const client = await Client.connect(SPACE, {
-    events: ["data", "status"],
-    record_history: false,
-    status_callback: (state) => {
-      const message = formatSpaceStatusMessage(state);
-      if (message) console.log("Space: " + message);
-    }
-  });
+  if (!selected) {
+    throw lastError || new Error("No public FASHN Space returned a result.");
+  }
 
   try {
-    const apiInfo = await client.view_api();
-    const endpoint = resolveFashnEndpoint(apiInfo);
-    console.log("Connected to " + SPACE + " using " + endpoint + "; schema validated.");
-
-    const [personFile, garmentFile] = await Promise.all([
-      fetchSample(PERSON_NAME, "image/png"),
-      fetchSample(GARMENT_NAME, "image/jpeg")
-    ]);
-    const payload = buildFashnPayload({
-      handleFile: handle_file,
-      personBlob: personFile,
-      garmentBlob: garmentFile,
-      category: "tops",
-      garmentPhotoType: "flat-lay",
-      numTimesteps: 20
-    });
-
-    console.log("Submitting the official public example pair at 20 sampling steps.");
-    const data = await submitWithBusyRetry(client, endpoint, payload);
-
     const output = Array.isArray(data) ? data[0] : data;
-    const resultUrl = extractImageUrl(output, client.config?.root);
+    const resultUrl = extractImageUrl(output, selected.client.config?.root);
     if (!resultUrl) {
       throw new Error("FASHN completed without a recognized hosted image URL. Output shape: " + JSON.stringify(output).slice(0, 500));
     }
 
-    const downloaded = await downloadResult(resultUrl, client.config?.root || "https://huggingface.co/");
+    const downloaded = await downloadResult(resultUrl, selected.client.config?.root || "https://huggingface.co/");
     const format = detectImageFormat(downloaded.bytes);
     if (!format || downloaded.bytes.length < 4096) {
       throw new Error("FASHN returned data that did not validate as a non-trivial PNG, JPEG, WebP or GIF image.");
@@ -145,8 +160,10 @@ async function main() {
 
     const summary = {
       result: "success",
-      modelSpace: SPACE,
-      endpoint,
+      modelSpace: "fashn-ai/fashn-vton-1.5",
+      inferenceSpace: selected.space,
+      endpoint: selected.endpoint,
+      usedMirror: selected.space !== SPACE_CANDIDATES[0],
       samplePerson: PERSON_NAME,
       sampleGarment: GARMENT_NAME,
       category: "tops",
@@ -157,12 +174,12 @@ async function main() {
       declaredMimeType: downloaded.declaredMimeType,
       outputBytes: downloaded.bytes.length,
       outputSha256: createHash("sha256").update(downloaded.bytes).digest("hex"),
-      note: "Generated using public FASHN demo example images; no user photos or credentials were used."
+      note: "Generated using official public FASHN example images; no user photos or credentials were used."
     };
     await writeFile("artifacts/fashn-e2e-result.json", JSON.stringify(summary, null, 2) + "\n");
     console.log("FASHN_END_TO_END_SUCCESS " + JSON.stringify(summary));
   } finally {
-    client.close?.();
+    selected.client.close?.();
   }
 }
 
